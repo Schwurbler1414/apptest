@@ -4,7 +4,7 @@ import { evaluateSteps, fmtKm, type Evaluation } from '../domain/proof';
 import { addStepTimes, cadencePerMin, emptyCadence, StepDetector, type CadenceStats, type Sample } from '../domain/steps';
 import { kvGet, kvSet } from '../data/db';
 import { currentDay, getState, now, submitProof, useStore } from '../data/store';
-import { keepAwake, watchFixes, watchMotion } from '../sensors/sensors';
+import { isIos, keepAwake, watchFixes, watchMotion } from '../sensors/sensors';
 import { Back, Result } from './common';
 import type { ProofProps } from './Proof';
 
@@ -74,7 +74,12 @@ export function ProofSteps({ onDone, goal }: ProofProps) {
         if (x.raw.length > RAW_MAX) x.raw.splice(0, RAW_MAX / 4);
       }
     });
-    if (!m.supported) return setErr('Dieser Browser gibt den Bewegungssensor nicht frei. Schritte lassen sich hier nicht zählen.');
+    if (!m.supported)
+      return setErr(
+        isIos()
+          ? 'Der Zugriff auf den Bewegungssensor wurde nicht erlaubt. Schließ die App vollständig, öffne sie neu und tippe bei der Nachfrage auf „Erlauben“.'
+          : 'Dieser Browser gibt den Bewegungssensor nicht frei. Schritte lassen sich hier nicht zählen.',
+      );
     ses.current = x;
     x.stops.push(m.stop);
     x.stops.push(watchFixes((f) => (x.meter.push(f), setGpsErr('')), setGpsErr, getState().settings.clockOffsetMs));

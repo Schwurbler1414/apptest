@@ -2,6 +2,17 @@
 import type { Fix } from '../domain/geo';
 import type { Sample } from '../domain/steps';
 
+/** iPhone/iPad (alle Browser dort nutzen WebKit); iPadOS meldet sich als Mac mit Touch. */
+export function isIos(): boolean {
+  return /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+}
+
+/** Manche WebKit-Versionen liefern Zeitstempel mit falschem Bezugspunkt – dann zählt die Ankunftszeit. */
+function fixTime(ts: number | undefined): number {
+  const n = Date.now();
+  return ts && Math.abs(ts - n) < 24 * 60 * 60 * 1000 ? ts : n;
+}
+
 export function geoSupported(): boolean {
   return 'geolocation' in navigator;
 }
@@ -13,11 +24,13 @@ export function watchFixes(onFix: (f: Fix) => void, onError: (msg: string) => vo
     return () => {};
   }
   const id = navigator.geolocation.watchPosition(
-    (p) => onFix({ t: (p.timestamp || Date.now()) + offsetMs, lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy }),
+    (p) => onFix({ t: fixTime(p.timestamp) + offsetMs, lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy }),
     (e) =>
       onError(
         e.code === e.PERMISSION_DENIED
-          ? 'Standortzugriff wurde abgelehnt. Erlaube ihn in den Website-Einstellungen von Chrome.'
+          ? isIos()
+            ? 'Standortzugriff wurde abgelehnt. Erlaube ihn unter Einstellungen → Datenschutz & Sicherheit → Ortungsdienste (Safari bzw. Einsatz) mit „Genauer Standort“.'
+            : 'Standortzugriff wurde abgelehnt. Erlaube ihn in den Website-Einstellungen des Browsers.'
           : e.code === e.TIMEOUT
             ? 'Noch kein GPS-Signal. Geh am besten kurz ins Freie.'
             : 'Standort gerade nicht verfügbar.',
@@ -57,10 +70,11 @@ export function keepAwake(onChange?: (active: boolean) => void): () => void {
  */
 export async function watchMotion(onSample: (s: Sample) => void): Promise<{ stop: () => void; supported: boolean }> {
   if (typeof DeviceMotionEvent === 'undefined') return { stop: () => {}, supported: false };
-  const req = (DeviceMotionEvent as unknown as { requestPermission?: () => Promise<string> }).requestPermission;
-  if (typeof req === 'function') {
+  // iOS: Zugriff muss aus einem Tipp heraus angefragt werden (statische Methode, mit Bindung aufrufen)
+  const DM = DeviceMotionEvent as unknown as { requestPermission?: () => Promise<string> };
+  if (typeof DM.requestPermission === 'function') {
     try {
-      if ((await req()) !== 'granted') return { stop: () => {}, supported: false };
+      if ((await DM.requestPermission()) !== 'granted') return { stop: () => {}, supported: false };
     } catch {
       return { stop: () => {}, supported: false };
     }
@@ -79,7 +93,7 @@ export function fixOnce(offsetMs = 0): Promise<Fix> {
   return new Promise((resolve, reject) => {
     if (!geoSupported()) return reject(new Error('Dieser Browser bietet keinen Standortzugriff.'));
     navigator.geolocation.getCurrentPosition(
-      (p) => resolve({ t: (p.timestamp || Date.now()) + offsetMs, lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy }),
+      (p) => resolve({ t: fixTime(p.timestamp) + offsetMs, lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy }),
       (e) => reject(new Error(e.code === e.PERMISSION_DENIED ? 'Standortzugriff wurde abgelehnt.' : 'Standort gerade nicht verfügbar.')),
       { enableHighAccuracy: true, maximumAge: 0, timeout: 30_000 },
     );

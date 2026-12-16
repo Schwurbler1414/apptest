@@ -80,7 +80,7 @@ function Camera({ code, onShot, onCancel }: { code: string; onShot: (blob: Blob)
         <p class="err">{err}</p>
       ) : (
         <div class="cam">
-          <video ref={video} playsInline muted />
+          <video ref={video} playsInline muted autoPlay />
           <div class="code">
             <span data-testid="code">Code {code}</span>
             <span>{stamp}</span>

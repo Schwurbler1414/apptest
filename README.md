@@ -2,7 +2,8 @@
 
 Fitness-App, in der man einen Betrag auf eine tägliche Aktivität setzt. Diese Version läuft
 komplett lokal im Browser, **ohne echtes Geld** (Spielgeld) und **ohne Server**. Sie dient dazu,
-die Regeln und vor allem die echten Nachweise auf einem Android-Handy (Chrome) auszuprobieren.
+die Regeln und vor allem die echten Nachweise auf dem Handy auszuprobieren: Android (Chrome)
+und iPhone (Safari, ab iOS 16.4).
 
 ## Start
 
@@ -99,7 +100,10 @@ Entscheidungen, die das Konzept offen lässt bzw. von denen diese Version abweic
    `tests/fixtures/traces.ts` sind erzeugt, nicht auf einem Handy aufgezeichnet. Schrittzähler
    und Schüttler-Erkennung müssen mit echten Aufnahmen nachjustiert werden (Export im
    Entwicklermodus: Schritte → „Sensor-Rohdaten exportieren“).
-9. **iOS** wurde nicht berücksichtigt (Ziel war Chrome auf Android).
+9. **iPhone zusätzlich:** kein Zugriff auf Apple Health; der Bewegungssensor muss nach jedem
+   App-Start neu erlaubt werden; der Wake Lock funktioniert in der installierten App erst ab
+   iOS 18.4 zuverlässig; Safari kann Daten nicht installierter Websites nach einigen Tagen
+   ohne Nutzung löschen. Es gibt keine native iOS-App – auf dem iPhone läuft dieselbe Web-App.
 
 ## Aufbau
 
@@ -157,6 +161,26 @@ Hinweise für den Test:
   neue Version (ggf. einmal schließen und wieder öffnen).
 - Die Daten liegen im Browser-Speicher dieser Seite. „Websitedaten löschen“ in Chrome oder
   das Deinstallieren der App löscht Challenge und Journal.
+
+## Auf dem iPhone installieren
+
+Dieselbe Adresse funktioniert auf dem iPhone. Eine native iOS-App gibt es nicht.
+
+1. In **Safari** `https://<name>.github.io/<repo>/` öffnen.
+2. Teilen-Symbol (Quadrat mit Pfeil nach oben) → **„Zum Home-Bildschirm“** → „Hinzufügen“.
+   Einen Installieren-Knopf wie unter Android gibt es auf dem iPhone nicht.
+3. Die App vom Home-Bildschirm starten. Bitte installiert nutzen, damit Safari die Daten
+   nicht nach einigen Tagen löscht.
+4. Berechtigungen erlauben: Standort („Beim Verwenden der App“, genauer Standort), Kamera
+   (Gym) und – nach Tipp auf „Zählen starten“ bzw. „Aufzeichnung starten“ – Bewegung und
+   Ausrichtung.
+5. Bleibt der Bildschirm bei einer Aufzeichnung nicht an (Anzeige „kann ausgehen“):
+   Einstellungen → Anzeige & Helligkeit → Automatische Sperre vorübergehend auf „Nie“.
+
+Stand der iPhone-Unterstützung: Der Code ist für Safari angepasst (Farben ohne `light-dark()`,
+Home-Bildschirm-Icon und Metadaten, Abfrage des Bewegungssensors aus einem Tipp heraus,
+Kamera mit `playsinline`/`autoplay`, abgesicherte GPS-Zeitstempel). **Getestet wurde das
+weder auf einem iPhone noch in WebKit** – die automatischen Tests laufen nur in Chromium.
 
 ## Ohne Veröffentlichung testen (USB)
 

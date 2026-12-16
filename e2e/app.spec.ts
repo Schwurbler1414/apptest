@@ -195,3 +195,17 @@ test('30 Tage durchgezogen: Einsatz zurück plus Bonus, Daten zurücksetzen', as
   await dev(page, /Alle Daten zurücksetzen/);
   await expect(page.getByRole('button', { name: 'Challenge wählen' })).toBeVisible();
 });
+
+test.describe('iPhone', () => {
+  test.use({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1' });
+
+  test('zeigt den Installationsweg über Safari und die iOS-Grenzen', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('link[rel=apple-touch-icon]')).toHaveAttribute('href', './apple-touch-icon.png');
+    expect((await page.request.get('apple-touch-icon.png')).status()).toBe(200);
+    await page.getByRole('button', { name: /Was diese Testversion kann/ }).click();
+    await expect(page.getByTestId('install-ios')).toContainText('Zum Home-Bildschirm');
+    await expect(page.getByTestId('limits')).toContainText('Apple Health');
+    await expect(page.getByTestId('limits')).toContainText('iOS 18.4');
+  });
+});
