@@ -1,0 +1,103 @@
+# Baut die Android-App (Capacitor) und veröffentlicht die APK als GitHub Release.
+#
+# Signiert wird mit einem festen Schlüssel aus den GitHub Secrets, damit sich Updates über die
+# installierte App installieren lassen:
+#   EINSATZ_KEYSTORE_BASE64    der Keystore (PKCS12), Base64-kodiert
+#   EINSATZ_KEYSTORE_PASSWORD  sein Passwort
+# Der Keystore gehört NIE ins Repository. Fehlen die Secrets, entsteht nur eine Debug-APK als
+# Artefakt (zum Prüfen, dass der Build läuft) und kein Release.
+name: Android-App
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths-ignore:
+      - 'README.md'
+      - 'liga/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEYSTORE: ${{ secrets.EINSATZ_KEYSTORE_BASE64 != '' && secrets.EINSATZ_KEYSTORE_PASSWORD != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm test
+
+      - name: Version und Liga-Adresse festlegen
+        run: |
+          version="$(node -p "require('./package.json').version").${GITHUB_RUN_NUMBER}"
+          echo "EINSATZ_VERSION_NAME=$version" >> "$GITHUB_ENV"
+          echo "EINSATZ_VERSION_CODE=${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+          echo "VITE_LIGA_URL=https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/liga/pool.json" >> "$GITHUB_ENV"
+
+      - name: Web-App bauen und ins Android-Projekt übernehmen
+        run: |
+          npm run build
+          npx cap sync android
+
+      - name: Signaturschlüssel bereitstellen
+        if: env.HAS_KEYSTORE == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.EINSATZ_KEYSTORE_BASE64 }}
+        run: |
+          printf '%s' "$KEYSTORE_BASE64" | tr -d ' \n\r' | base64 -d > "$RUNNER_TEMP/einsatz.p12"
+          echo "EINSATZ_KEYSTORE_FILE=$RUNNER_TEMP/einsatz.p12" >> "$GITHUB_ENV"
+
+      - name: APK bauen (signiert)
+        if: env.HAS_KEYSTORE == 'true'
+        working-directory: android
+        env:
+          EINSATZ_KEYSTORE_PASSWORD: ${{ secrets.EINSATZ_KEYSTORE_PASSWORD }}
+          EINSATZ_KEY_PASSWORD: ${{ secrets.EINSATZ_KEYSTORE_PASSWORD }}
+          EINSATZ_KEY_ALIAS: einsatz
+        run: |
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk ../einsatz.apk
+
+      - name: APK bauen (Debug, ohne festen Schlüssel)
+        if: env.HAS_KEYSTORE != 'true'
+        working-directory: android
+        run: |
+          echo "::warning::Kein Signaturschlüssel in den Secrets – es entsteht nur eine Debug-APK als Artefakt, kein Release."
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../einsatz-debug.apk
+
+      - name: Signatur prüfen
+        if: env.HAS_KEYSTORE == 'true'
+        run: |
+          apksigner="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          "$apksigner" verify --print-certs einsatz.apk | grep -E "SHA-256|DN:"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: einsatz-apk
+          path: einsatz*.apk
+          if-no-files-found: error
+
+      - name: Release veröffentlichen
+        if: github.ref == 'refs/heads/main' && env.HAS_KEYSTORE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${EINSATZ_VERSION_NAME}" einsatz.apk \
+            --title "Einsatz ${EINSATZ_VERSION_NAME}" \
+            --notes "Android-App (Testversion, Spielgeld). Installation: einsatz.apk herunterladen und öffnen. Updates lassen sich über die installierte App installieren, weil alle Versionen mit demselben Schlüssel signiert sind." \
+            --latest

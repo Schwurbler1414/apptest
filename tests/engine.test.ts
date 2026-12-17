@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { advance, depositEntry, settleChallenge, type Challenge, type EntryDraft } from '../src/domain/engine';
+import { advance, depositEntry, settleChallenge, simSource, type Challenge, type EntryDraft } from '../src/domain/engine';
 import type { Verdict } from '../src/domain/rules';
 import { graceEnd } from '../src/domain/time';
 
 const base: Challenge = { id: 'c1', act: 'walk', stakeCents: 2500, days: 7, tz: 'Europe/Berlin', startDate: '2026-06-01', createdAt: 0, seed: 11, results: [] };
-const pool = { count: 20, reliability: 85 };
+const pool = simSource({ count: 20, reliability: 85 });
 const verdicts = (v: Record<number, Verdict>) => (day: number) => v[day] ?? null;
 
 function play(v: Record<number, Verdict>) {

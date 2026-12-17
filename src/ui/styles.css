@@ -158,3 +158,5 @@ input[type='datetime-local'] { min-height: 48px; border-radius: 12px; border: 1p
 .version { background: none; border: 0; color: var(--mute); font-size: 13px; padding: 14px; width: 100%; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+.tag { color: var(--mute); font-size: 13px; font-weight: 400; }
+a { color: var(--blue-text); }

@@ -13,5 +13,5 @@
     "isolatedModules": true,
     "types": ["vite/client", "vite-plugin-pwa/client", "node"]
   },
-  "include": ["src", "tests", "e2e", "vite.config.ts", "playwright.config.ts"]
+  "include": ["src", "tests", "e2e", "scripts/liga.ts", "vite.config.ts", "playwright.config.ts", "capacitor.config.ts"]
 }

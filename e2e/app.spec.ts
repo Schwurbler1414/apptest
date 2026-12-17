@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { generateLiga, type LigaConfig, type LigaFile } from '../src/domain/liga';
 import { dev, devMode, HOME, setup, tab, walk } from './helpers';
 
 test.beforeEach(({ page }) => {
@@ -207,5 +209,87 @@ test.describe('iPhone', () => {
     await expect(page.getByTestId('install-ios')).toContainText('Zum Home-Bildschirm');
     await expect(page.getByTestId('limits')).toContainText('Apple Health');
     await expect(page.getByTestId('limits')).toContainText('iOS 18.4');
+  });
+});
+
+test.describe('Liga und Health Connect', () => {
+  const cfg = JSON.parse(readFileSync(new URL('../liga/liga.config.json', import.meta.url), 'utf8')) as LigaConfig;
+  const DAY = 86_400_000;
+
+  test('Liga beitreten, Schritte aus Health Connect (Beispieldaten), Abrechnung erst mit den Bot-Ergebnissen', async ({ page }) => {
+    // Die veröffentlichte Liga-Datei wird hier vom Test geliefert
+    let file: LigaFile = generateLiga(cfg, Date.now());
+    await page.route('**/liga/pool.json', (route) => route.fulfill({ json: file }));
+
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Challenge wählen' }).click();
+    await page.getByRole('button', { name: /7\.000 Schritte/ }).click();
+    await expect(page.getByTestId('mode-liga')).toContainText(`${cfg.bots.length} gesteuerten Mitspielenden`);
+    await expect(page.getByTestId('mode-liga')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('summary')).toContainText('25,00 €');
+    await page.getByRole('checkbox').check();
+    await page.getByRole('button', { name: 'Der Liga beitreten' }).click();
+    await expect(page.getByTestId('daylabel')).toContainText('Tag 1 von 7');
+
+    await tab(page, 'Pool');
+    await expect(page.getByRole('heading', { name: 'Liga' })).toBeVisible();
+    await expect(page.getByTestId('pool-sub')).toContainText(`${cfg.bots.length + 1} Personen`);
+    await expect(page.getByTestId('ranking')).toContainText('Lena');
+    await expect(page.getByTestId('ranking')).toContainText('versucht es mit Tricks');
+    await expect(page.locator('#nBots')).toHaveCount(0);
+
+    // Health Connect mit Beispieldaten: Berechtigung, Quellen, manueller Eintrag zählt nicht
+    await devMode(page);
+    await page.getByLabel(/Health Connect mit Beispieldaten/).check();
+    await tab(page, 'Heute');
+    await page.getByRole('button', { name: 'Schritte zählen' }).click();
+    await expect(page.getByTestId('hc-permission')).toContainText('ausschließlich Schritte');
+    await page.getByRole('button', { name: 'Zugriff erlauben' }).click();
+    await expect(page.getByTestId('hc-origins')).toContainText('Samsung Health · gewertet');
+    await expect(page.getByTestId('hc-origins')).toContainText('4.000 von Hand eingetragen (zählen nicht)');
+    const counted = Number((await page.getByTestId('hc-steps').innerText()).replace('.', ''));
+    expect(counted).toBeGreaterThan(5000);
+    expect(counted).toBeLessThan(7000); // Samsung allein, nicht Samsung + Google Fit + manuell
+    await page.getByRole('button', { name: 'Nachweis einreichen' }).click();
+    await expect(page.getByTestId('result')).toHaveAttribute('data-verdict', 'ok');
+    await expect(page.getByTestId('checks')).toContainText('von Hand eingetragene Schritte nicht gezählt');
+    await page.getByRole('button', { name: 'Fertig' }).click();
+    await expect(page.getByTestId('today')).toContainText('erfüllt');
+
+    // Eigene Tage vorspulen: abgerechnet wird noch nicht, weil die Bot-Ergebnisse fehlen
+    await dev(page, /restliche Tage erfüllt/);
+    await tab(page, 'Heute');
+    await expect(page.getByTestId('waiting')).toContainText('Warten auf die Liga');
+    await tab(page, 'Konto');
+    await expect(page.getByTestId('journal')).not.toContainText('Einsatz zurück');
+
+    // Eine Woche später hat der Workflow alle sieben Tage veröffentlicht
+    file = generateLiga(cfg, Date.now() + 8 * DAY, file);
+    await tab(page, 'Heute');
+    await page.getByRole('button', { name: 'Jetzt nachsehen' }).click();
+    await expect(page.getByTestId('end')).toContainText('Durchgezogen!');
+    await expect(page.getByTestId('checksum')).toContainText('= 0,00 €');
+    await tab(page, 'Pool');
+    await expect(page.getByTestId('pool-sub')).toContainText('abgerechnet');
+    await expect(page.getByTestId('pool-checksum')).toContainText('= 0,00 €');
+    await expect(page.locator('[data-player=me]')).toContainText('durchgezogen');
+
+    // Offline bleibt alles sichtbar (Stand ist gespeichert)
+    await page.unroute('**/liga/pool.json');
+    await page.route('**/liga/pool.json', (route) => route.abort());
+    await page.reload();
+    await expect(page.getByTestId('end')).toBeVisible();
+    await tab(page, 'Pool');
+    await expect(page.getByTestId('ranking')).toContainText('Lena');
+  });
+
+  test('ohne Liga-Datei bleibt der lokale Pool nutzbar', async ({ page }) => {
+    await page.route('**/liga/pool.json', (route) => route.abort());
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Challenge wählen' }).click();
+    await expect(page.getByTestId('mode-liga')).toContainText('Gerade nicht verfügbar');
+    await expect(page.getByTestId('mode-lokal')).toHaveAttribute('aria-pressed', 'true');
+    await page.getByTestId('mode-liga').click();
+    await expect(page.getByRole('button', { name: 'Der Liga beitreten' })).toBeDisabled();
   });
 });

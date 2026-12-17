@@ -1,8 +1,8 @@
 import { ACTIVITIES } from '../domain/proof';
-import { settleChallenge } from '../domain/engine';
+import { comparableDays, settleChallenge, sourceComplete } from '../domain/engine';
 import { dailyRateCents, forfeitCents, jokersFor, jokersUsed, misses, type DayStatus } from '../domain/rules';
 import { dayNumber, dayStart, graceEnd } from '../domain/time';
-import { bestProof, devResolveReview, leaveChallenge, now, useStore } from '../data/store';
+import { bestProof, devResolveReview, leaveChallenge, now, poolSource, refreshLiga, useStore } from '../data/store';
 import { Calendar, eur, Legend } from './common';
 import { poolPeople } from '../domain/engine';
 
@@ -21,8 +21,10 @@ export function Today({ onProof }: { onProof: () => void }) {
   const over = day > c.days;
   if (day < 1) return <NotStarted />;
   const lost = forfeitCents(c.stakeCents, c.days, misses(c.results));
-  const people = poolPeople(c, s.settings.pool);
-  const st = settleChallenge(c, s.settings.pool);
+  const src = poolSource(s);
+  const people = poolPeople(c, src);
+  const st = settleChallenge(c, src);
+  const waiting = c.results.length >= c.days && !sourceComplete(c, src);
   const still = people.filter((p) => misses(p.results) === 0).length;
   const best = over ? null : bestProof(s.proofs, day);
   const todayStatus: DayStatus | null = best?.verdict === 'ok' ? 'done' : best?.verdict === 'review' ? 'review' : null;
@@ -67,10 +69,22 @@ export function Today({ onProof }: { onProof: () => void }) {
       </p>
       <h2>Heute</h2>
       {over ? (
-        <div class="card">
-          <b>Abrechnung läuft</b>
-          <p class="sub">Bis 02:00 Uhr können noch Daten nachgereicht werden, danach wird der Pool abgerechnet (in {left(graceEnd(c.days, c) - t)}).</p>
-        </div>
+        waiting ? (
+          <div class="card" data-testid="waiting">
+            <b>Warten auf die Liga</b>
+            <p class="sub" style={{ marginBottom: '10px' }}>
+              Deine {c.days} Tage sind abgeschlossen. Die Ergebnisse der Mitspielenden für den letzten Tag werden kurz nach Mitternacht veröffentlicht; danach wird automatisch abgerechnet. Dafür braucht die App einmal Internet.
+            </p>
+            <button class="btn wide" onClick={() => refreshLiga()}>
+              Jetzt nachsehen
+            </button>
+          </div>
+        ) : (
+          <div class="card">
+            <b>Abrechnung läuft</b>
+            <p class="sub">Bis 02:00 Uhr können noch Daten nachgereicht werden, danach wird der Pool abgerechnet (in {left(graceEnd(c.days, c) - t)}).</p>
+          </div>
+        )
       ) : (
         <div class="card" data-testid="today">
           <div class="row between">
@@ -104,7 +118,7 @@ export function Today({ onProof }: { onProof: () => void }) {
           <b data-testid="jokers">{jokersFor(c.days) - jokersUsed(c.results)}</b>
         </div>
         <div>
-          <small>Pool bisher</small>
+          <small>Pool bisher{src.kind === 'liga' && comparableDays(c, src) < c.results.length ? ` (bis Tag ${comparableDays(c, src)})` : ''}</small>
           <b>{eur(st.lostCents)}</b>
         </div>
       </div>
@@ -135,8 +149,7 @@ function NotStarted() {
 function End() {
   const s = useStore();
   const c = s.challenge!;
-  const pool = c.settledPool ?? s.settings.pool;
-  const st = settleChallenge(c, pool);
+  const st = settleChallenge(c, poolSource(s));
   const m = misses(c.results);
   const pay = st.payouts[0];
   return (

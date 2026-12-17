@@ -1,9 +1,15 @@
-# Einsatz – erste lauffähige Version (PWA)
+# Einsatz – Testversion (Web-App und Android-App)
 
-Fitness-App, in der man einen Betrag auf eine tägliche Aktivität setzt. Diese Version läuft
-komplett lokal im Browser, **ohne echtes Geld** (Spielgeld) und **ohne Server**. Sie dient dazu,
-die Regeln und vor allem die echten Nachweise auf dem Handy auszuprobieren: Android (Chrome)
-und iPhone (Safari, ab iOS 16.4).
+Fitness-App, in der man einen Betrag auf eine tägliche Aktivität setzt. Diese Version arbeitet
+**ohne echtes Geld** (Spielgeld) und **ohne eigenen Server**. Es gibt sie in zwei Formen aus
+demselben Code:
+
+- **Android-App** (Capacitor, APK über GitHub Releases): liest echte Schritte aus
+  **Health Connect** und tritt in der **Liga** gegen gesteuerte Mitspielende an.
+- **Web-App** (PWA auf GitHub Pages) für Android (Chrome) und iPhone (Safari, ab iOS 16.4):
+  Schritte über den Bewegungssensor, sonst gleicher Umfang.
+
+Schnellstart fürs Android-Handy: Abschnitt [Android-App installieren](#android-app-installieren).
 
 ## Start
 
@@ -12,12 +18,14 @@ npm install
 npm run dev        # Entwicklungsserver, http://localhost:5173
 npm run build      # Typprüfung + Produktions-Build nach dist/ (inkl. Service Worker)
 npm run preview    # dist/ ausliefern, http://localhost:4173
+npm run liga -- --out public/liga/pool.json   # Liga-Datei für die lokale Entwicklung erzeugen
 ```
 
 ## Tests
 
 ```bash
-npm test           # Unit-Tests (Vitest): Regeln, Zeit, GPS, Schrittzähler, Vertrauenswert
+npm test           # Unit-Tests (Vitest): Regeln, Zeit, GPS, Schrittzähler, Vertrauenswert,
+                   # Health-Connect-Auswertung, Liga-Generator, Abrechnung mit Liga-Bots
 npm run e2e        # Playwright-Durchlauf im Handy-Viewport (baut vorher, läuft mit --trace off)
 ```
 
@@ -76,7 +84,20 @@ Entscheidungen, die das Konzept offen lässt bzw. von denen diese Version abweic
 | Start des Pools | Sofort; der Tag der Einrichtung ist Tag 1. |
 | Gym-Aufenthalt | Check-in und Check-out statt durchgehender Messung, weil der Browser im Hintergrund keinen Standort liefert. Solange die App offen ist, misst sie zwischendurch nach. |
 
-## Bekannte Grenzen im Browser – Gründe für eine spätere native App
+## Bekannte Grenzen der Android-App
+
+1. **Auf keinem echten Gerät getestet.** Health-Connect-Zugriff, Berechtigungsdialoge, GPS,
+   Kamera und Bildschirm-wach-halten im WebView der App sind nur gebaut, nicht ausprobiert.
+2. **Health Connect ist nicht fälschungssicher.** Manuelle Einträge werden erkannt; eine App
+   mit Schreibrecht kann aber Schritte eintragen und als automatisch ausgeben. Play Integrity
+   fehlt noch.
+3. **Schritte hängen an der Fitness-App.** Health Connect zählt nicht selbst; manche Apps
+   gleichen verzögert ab oder nur, wenn man sie öffnet.
+4. **Spaziergang und Gym laufen wie im Browser** (App muss offen bleiben).
+5. **Kein Play Store.** Installation und Updates per APK; Play Protect warnt.
+6. **Liga statt echter Mitspielender.** Bots, öffentlich nachrechenbar (siehe Liga).
+
+## Bekannte Grenzen im Browser
 
 1. **Kein Health Connect / kein System-Schrittzähler.** Schritte werden nur gezählt, solange
    die App sichtbar und der Bildschirm an ist. 7.000 Schritte so zu sammeln ist im Alltag
@@ -105,6 +126,105 @@ Entscheidungen, die das Konzept offen lässt bzw. von denen diese Version abweic
    iOS 18.4 zuverlässig; Safari kann Daten nicht installierter Websites nach einigen Tagen
    ohne Nutzung löschen. Es gibt keine native iOS-App – auf dem iPhone läuft dieselbe Web-App.
 
+## Health Connect (Android-App)
+
+**Plugin:** [`capacitor-health`](https://github.com/mley/capacitor-health) 8.4 mit Capacitor 8.
+Gründe: wird aktiv gepflegt (letzte Version September 2026), liefert mit `queryRecords` jeden
+Schritt-Eintrag einzeln samt Quell-App (`metadata.dataOrigin`) und der Angabe, ob er von Hand
+eingetragen wurde (`metadata.recordingMethod == MANUAL_ENTRY`), und bringt Verfügbarkeitsprüfung,
+Berechtigungsdialog und den Sprung in den Play Store mit. Geprüfte Alternativen:
+`@capgo/capacitor-health` (am aktivsten, gibt die Aufzeichnungsart aber nicht heraus),
+`@kiwi-health/capacitor-health-connect` (nur Capacitor 7), `capacitor-health-connect` (seit 2024
+nicht mehr gepflegt). Einschränkung des gewählten Plugins: Die Aufzeichnungsart kommt nur als
+„manuell ja/nein“ an, nicht als aktiv/automatisch/unbekannt.
+
+**Auswertung** (`src/domain/health.ts`, mit Unit-Tests):
+
+- Gewertet werden nur Einträge, die am jeweiligen Tag beginnen.
+- Von Hand eingetragene Schritte zählen nicht; sie erscheinen in der Prüfliste und kosten Punkte.
+- Schreiben mehrere Apps dieselben Schritte, zählt die Quelle mit den meisten automatisch
+  aufgezeichneten Schritten – nicht die Summe.
+- Unbekannte Quell-Apps und Einträge mit unmöglicher Schrittfrequenz (> 220 pro Minute) senken
+  den Vertrauenswert.
+- Bis 02:00 Uhr lässt sich der Vortag nachreichen (Umschalter „Gestern“).
+
+**In der App:** eigener Berechtigungsdialog vor der Systemabfrage; fehlt Health Connect
+(Android 9–13), führt ein Knopf in den Play Store; kommen heute keine Schritte an, erklärt ein
+Hinweis, dass eine App wie Samsung Health, Fitbit oder Google Fit sie dort eintragen muss.
+In der Web-Version gibt es Health Connect nicht: Dort zählt der Bewegungssensor, und der
+Entwicklermodus kann Health Connect mit Beispieldaten vorführen.
+
+## Liga: gesteuerte Mitspielende ohne Server
+
+- Jeden Tag startet ein neuer Pool (Laufzeit und Einsatz aus `liga/liga.config.json`, derzeit
+  7 Tage und 25 €). In der App tritt man dem heute startenden Pool bei.
+- Der Workflow **GitHub Pages** läuft täglich kurz nach Mitternacht (Europe/Berlin), schreibt
+  `liga/pool.json` fort und veröffentlicht sie neben der Web-App.
+- Die Datei enthält **nur abgeschlossene Tage**. Bereits veröffentlichte Tage werden nie
+  verändert: Der Workflow lädt die zuletzt veröffentlichte Datei und hängt nur an.
+- Die App lädt die Datei, speichert sie für offline und rechnet die eigenen Tage mit den Bots
+  zusammen (Rangliste, Pool, Bonus, Kontrollsumme). Abgerechnet wird, sobald auch der letzte
+  Tag der Bots veröffentlicht ist.
+- In der Liga gilt für alle Mitternacht in Europe/Berlin als Tagesgrenze.
+
+**Persönlichkeiten anpassen:** `liga/liga.config.json` bearbeiten und committen. Änderungen
+wirken nur auf noch nicht veröffentlichte Tage; laufende Pools behalten ihre Besetzung.
+
+| Feld eines Typs | Bedeutung |
+| --- | --- |
+| `beschreibung` | Text in der Rangliste |
+| `quote` | Wahrscheinlichkeit (0–1), an einem normalen Tag das Ziel zu schaffen |
+| `quoteWochenende` | abweichende Quote an Samstag und Sonntag |
+| `aenderungProTag` | Änderung der Quote je Tag der Challenge (negativ: lässt nach) |
+| `jokerTag`, `jokerWahrscheinlichkeit` | pausiert an diesem Wochentag („Mo“ … „So“) bewusst, solange ein Joker übrig ist |
+| `schummelt`, `erwischt` | reicht an verpassten Tagen einen gefälschten Nachweis ein; wird er erwischt, steht das in der Rangliste |
+
+Hinweise: Seed und Generator sind öffentlich, wer will, kann die Zukunft also nachrechnen. Wer
+das verhindern möchte, legt ein Repository-Secret `LIGA_SEED` an (beliebiger Text). GitHub
+schaltet geplante Workflows ab, wenn 60 Tage lang nichts im Repository passiert; dann unter
+*Actions* wieder einschalten.
+
+## Android-App bauen und signieren
+
+Der Workflow **Android-App** (`.github/workflows/android.yml`) baut bei jedem Push auf `main`
+die APK und veröffentlicht sie als GitHub Release. Fester Download-Link:
+`https://github.com/<name>/<repo>/releases/latest/download/einsatz.apk`
+
+Damit sich Updates über die installierte App installieren lassen, wird immer mit demselben
+Schlüssel signiert. Er liegt **nur** in den GitHub Secrets, nie im Repository:
+
+| Secret | Inhalt |
+| --- | --- |
+| `EINSATZ_KEYSTORE_BASE64` | Keystore (PKCS12, Alias `einsatz`), Base64-kodiert |
+| `EINSATZ_KEYSTORE_PASSWORD` | Passwort des Keystores |
+
+Anlegen: Repository → *Settings → Secrets and variables → Actions → New repository secret*.
+Ohne diese Secrets baut der Workflow nur eine Debug-APK als Artefakt und veröffentlicht nichts.
+Einen eigenen Schlüssel erzeugt man so (die Ausgabe nicht weitergeben und sicher aufbewahren –
+geht er verloren, muss die App vor dem nächsten Update deinstalliert werden):
+
+```bash
+keytool -genkeypair -storetype PKCS12 -keystore einsatz.p12 -alias einsatz \
+  -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Einsatz Testversion"
+base64 -w0 einsatz.p12   # → Wert für EINSATZ_KEYSTORE_BASE64
+```
+
+Lokal bauen (Android Studio bzw. Android SDK und JDK 21 nötig): `npm run android:sync`, dann
+`cd android && ./gradlew assembleDebug`.
+
+## Android-App installieren
+
+1. **Prüfen, ob Schritte in Health Connect ankommen.** Einstellungen → Health Connect (bis
+   Android 13: App „Health Connect“ aus dem Play Store) → *Daten und Zugriff → Aktivität →
+   Schritte*. Steht dort nichts von heute, in Samsung Health / Fitbit / Google Fit die
+   Verbindung zu Health Connect einschalten und „Schritte“ schreiben lassen.
+2. **APK installieren.** Auf dem Handy den Download-Link oben öffnen, `einsatz.apk` laden und
+   antippen. Android fragt, ob der Browser Apps installieren darf („unbekannte Quellen“) –
+   erlauben. Play Protect meldet eine unbekannte App – „Trotzdem installieren“.
+3. **Berechtigungen und Liga.** App öffnen → „Challenge wählen“ → „7.000 Schritte“ → „Liga“ →
+   beitreten. Unter „Schritte zählen“ den Zugriff erlauben (im Health-Connect-Dialog „Schritte“
+   einschalten). Ab dem Tagesziel lässt sich der Nachweis einreichen.
+
 ## Aufbau
 
 ```
@@ -115,7 +235,13 @@ src/domain/   reine Logik, ohne Browser-APIs, mit Unit-Tests
   geo.ts      GPS-Strecke, Tempo, Sprünge, Geofence
   steps.ts    Schrittzähler und Rhythmus-Statistik
   proof.ts    Prüflisten und Vertrauenswert je Aktivität
+  health.ts   Auswertung der Schritte aus Health Connect
+  liga.ts     Generator und Format der Liga-Datei
 src/sensors/  dünne Hüllen um Geolocation, Wake Lock, DeviceMotion
+src/native/   Android-App: Plattform-Erkennung, Health-Connect-Plugin
+android/      Android-Projekt (Capacitor)
+liga/         Konfiguration der gesteuerten Mitspielenden
+scripts/      Liga-Datei erzeugen, Icons erzeugen
 src/data/     IndexedDB (idb) und App-Zustand
 src/ui/       Bildschirme (Preact)
 tests/        Vitest

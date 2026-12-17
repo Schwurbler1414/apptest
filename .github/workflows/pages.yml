@@ -1,11 +1,19 @@
-# Baut die App, lässt die Unit-Tests laufen und veröffentlicht dist/ auf GitHub Pages.
-# Wird erst aktiv, wenn das Projekt in einem GitHub-Repository liegt und dort unter
-# Settings → Pages als Quelle „GitHub Actions“ gewählt ist.
+# Baut die Web-App, lässt die Unit-Tests laufen, schreibt die Liga-Datei fort und
+# veröffentlicht alles auf GitHub Pages.
+#
+# Läuft bei jedem Push auf main und zusätzlich täglich kurz nach Mitternacht (Europe/Berlin),
+# damit die Ergebnisse der gesteuerten Mitspielenden für den abgelaufenen Tag erscheinen.
+# Voraussetzung: Settings → Pages → Quelle „GitHub Actions“.
 name: GitHub Pages
 
 on:
   push:
     branches: [main]
+  schedule:
+    # 00:05 Uhr in Berlin = 23:05 UTC im Winter und 22:05 UTC im Sommer. Der zu frühe der
+    # beiden Läufe ändert nichts: Der Generator veröffentlicht nur Tage, die in Berlin vorbei sind.
+    - cron: '5 22 * * *'
+    - cron: '5 23 * * *'
   workflow_dispatch:
 
 permissions:
@@ -29,6 +37,23 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - name: Liga-Datei fortschreiben
+        env:
+          # optional: geheimer Seed, damit sich künftige Bot-Ergebnisse nicht aus dem
+          # öffentlichen Repository vorausberechnen lassen
+          LIGA_SEED: ${{ secrets.LIGA_SEED }}
+        run: |
+          url="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/liga/pool.json"
+          code=$(curl -sSL --retry 3 --retry-delay 5 -o previous.json -w '%{http_code}' "$url" || echo 000)
+          if [ "$code" = "404" ]; then
+            echo "Noch keine veröffentlichte Liga-Datei – es wird neu begonnen."
+            rm -f previous.json
+          elif [ "$code" != "200" ]; then
+            # Lieber kein Update als eine Datei, die bereits veröffentlichte Tage neu würfelt
+            echo "::error::Die veröffentlichte Liga-Datei war nicht abrufbar (HTTP $code)."
+            exit 1
+          fi
+          npm run liga -- --previous previous.json --out dist/liga/pool.json
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

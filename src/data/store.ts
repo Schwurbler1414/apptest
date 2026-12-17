@@ -2,7 +2,9 @@
 import { useEffect, useState } from 'preact/hooks';
 import * as db from './db';
 import type { Entry, ProofRecord } from './db';
-import { advance, depositEntry, type Challenge, type PoolConfig } from '../domain/engine';
+import { advance, depositEntry, ligaSource, simSource, type Challenge, type PoolConfig, type PoolSource } from '../domain/engine';
+import { parseLiga, type LigaFile, type LigaPool } from '../domain/liga';
+import { LIGA_URL } from '../native/platform';
 import { ACTIVITIES, type ActivityId, type Evaluation } from '../domain/proof';
 import { closeDay, jokersFor, misses, forfeitForNthMiss, type DayStatus, type Verdict } from '../domain/rules';
 import { dayForProof, dayNumber, graceEnd, localDate, ymdToString } from '../domain/time';
@@ -14,6 +16,8 @@ export interface Settings {
   /** simulierte Uhr = echte Uhr + Versatz */
   clockOffsetMs: number;
   pool: PoolConfig;
+  /** Entwicklermodus: Health Connect mit Beispieldaten vorführen (auch im Browser) */
+  healthDemo: boolean;
 }
 
 export interface State {
@@ -23,11 +27,17 @@ export interface State {
   challenge: Challenge | null;
   proofs: ProofRecord[];
   journal: Entry[];
+  /** zuletzt geladene Liga-Datei (auch offline aus dem Zwischenspeicher) */
+  liga: LigaFile | null;
+  /** wann die Liga-Datei zuletzt erfolgreich geladen wurde (echte Uhr) */
+  ligaAt: number | null;
+  /** Stand des eigenen Liga-Pools; bleibt erhalten, auch wenn er aus der Datei herausfällt */
+  myPool: LigaPool | null;
 }
 
-const DEFAULTS: Settings = { devMode: false, shortGoals: false, clockOffsetMs: 0, pool: { count: 47, reliability: 86 } };
+const DEFAULTS: Settings = { devMode: false, shortGoals: false, clockOffsetMs: 0, pool: { count: 47, reliability: 86 }, healthDemo: false };
 
-let state: State = { ready: false, settings: DEFAULTS, challenge: null, proofs: [], journal: [] };
+let state: State = { ready: false, settings: DEFAULTS, challenge: null, proofs: [], journal: [], liga: null, ligaAt: null, myPool: null };
 const subs = new Set<() => void>();
 function set(patch: Partial<State>) {
   state = { ...state, ...patch };
@@ -68,7 +78,13 @@ export async function init(): Promise<void> {
   }
   set({ ready: true });
   setInterval(() => void tick().catch(console.error), 30_000);
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void tick().catch(console.error));
+  setInterval(() => void refreshLiga(), 30 * 60_000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    void tick().catch(console.error);
+    if (!state.ligaAt || Date.now() - state.ligaAt > 10 * 60_000) void refreshLiga();
+  });
+  void refreshLiga();
   void navigator.storage?.persist?.();
 }
 
@@ -76,9 +92,52 @@ async function load(): Promise<void> {
   const settings = { ...DEFAULTS, ...((await db.kvGet<Partial<Settings>>('settings')) ?? {}) };
   const id = await db.kvGet<string>('activeChallenge');
   const challenge = id ? ((await db.getChallenge(id)) ?? null) : null;
-  set({ settings, challenge });
+  const cached = await db.kvGet<{ file: LigaFile; at: number }>('liga:file');
+  const myPool = challenge?.liga ? ((await db.kvGet<LigaPool>(`liga:pool:${challenge.liga.poolId}`)) ?? null) : null;
+  set({ settings, challenge, liga: cached?.file ?? null, ligaAt: cached?.at ?? null, myPool });
   await reload();
   await tick();
+}
+
+/** Mitspielende der laufenden Challenge: nach der Abrechnung eingefroren, sonst Liga oder Simulation. */
+export function poolSource(s: State = state): PoolSource {
+  const c = s.challenge;
+  if (c?.settledSource) return c.settledSource;
+  if (c?.settledPool) return simSource(c.settledPool);
+  if (c?.liga) return s.myPool ? ligaSource(s.myPool) : { kind: 'liga', poolId: c.liga.poolId, closedDays: 0, bots: [] };
+  return simSource(s.settings.pool);
+}
+
+let refreshing: Promise<boolean> | null = null;
+/** Lädt die Liga-Datei neu. Ohne Netz bleibt der gespeicherte Stand gültig. */
+export function refreshLiga(): Promise<boolean> {
+  refreshing ??= doRefreshLiga().finally(() => (refreshing = null));
+  return refreshing;
+}
+async function doRefreshLiga(): Promise<boolean> {
+  try {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 10_000);
+    const res = await fetch(LIGA_URL, { cache: 'no-store', signal: ctl.signal });
+    clearTimeout(timer);
+    if (!res.ok) return false;
+    const file = parseLiga(await res.json());
+    if (!file) return false;
+    const at = Date.now();
+    await db.kvSet('liga:file', { file, at });
+    set({ liga: file, ligaAt: at });
+    const id = state.challenge?.liga?.poolId;
+    const fresh = id ? file.pools.find((p) => p.id === id) : undefined;
+    // nie hinter einen bereits bekannten Stand zurückfallen
+    if (fresh && (!state.myPool || fresh.closedDays >= state.myPool.closedDays)) {
+      await db.kvSet(`liga:pool:${fresh.id}`, fresh);
+      set({ myPool: fresh });
+    }
+    await tick();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function reload() {
@@ -106,30 +165,36 @@ export function currentDay(): number {
   return state.challenge ? dayNumber(now(), state.challenge) : 0;
 }
 
-export async function startChallenge(d: { act: ActivityId; stakeEur: number; days: number }) {
+/**
+ * Startet eine Challenge. Mit `liga` tritt man dem heute startenden Liga-Pool bei: Einsatz,
+ * Laufzeit, Starttag und Zeitzone kommen dann aus der Liga-Datei.
+ */
+export async function startChallenge(d: { act: ActivityId; stakeEur: number; days: number; liga?: { file: LigaFile; pool: LigaPool } }) {
   const t = now();
-  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const tz = d.liga?.file.tz ?? (Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
   const c: Challenge = {
     id: `c-${t}-${Math.floor(Math.random() * 1e6)}`,
     act: d.act,
-    stakeCents: d.stakeEur * 100,
-    days: d.days,
+    stakeCents: d.liga?.file.stakeCents ?? d.stakeEur * 100,
+    days: d.liga?.file.days ?? d.days,
     tz,
-    startDate: ymdToString(localDate(t, tz)),
+    startDate: d.liga?.pool.startDate ?? ymdToString(localDate(t, tz)),
     createdAt: t,
     seed: Math.floor(Math.random() * 1e6),
     results: [],
+    ...(d.liga ? { liga: { poolId: d.liga.pool.id } } : {}),
   };
-  await db.commitChallenge(c, [depositEntry(c, `${ACTIVITIES[c.act].name} · ${c.days} Tage`)], t);
+  if (d.liga) await db.kvSet(`liga:pool:${d.liga.pool.id}`, d.liga.pool);
+  await db.commitChallenge(c, [depositEntry(c, `${d.liga ? 'Liga · ' : ''}${ACTIVITIES[c.act].name} · ${c.days} Tage`)], t);
   await db.kvSet('activeChallenge', c.id);
-  set({ challenge: c });
+  set({ challenge: c, myPool: d.liga?.pool ?? null });
   await reload();
 }
 
 /** Beendet die Ansicht der abgerechneten Challenge; Daten bleiben in der Datenbank. */
 export async function leaveChallenge() {
   await db.kvDel('activeChallenge');
-  set({ challenge: null, proofs: [], journal: [] });
+  set({ challenge: null, proofs: [], journal: [], myPool: null });
 }
 
 let ticking: Promise<void> | null = null;
@@ -142,9 +207,10 @@ async function doTick() {
   const c = state.challenge;
   if (!c || c.settledAt) return;
   const t = now();
-  const a = advance(c, t, (day) => bestProof(state.proofs, day)?.verdict ?? null, state.settings.pool);
+  const src = poolSource();
+  const a = advance(c, t, (day) => bestProof(state.proofs, day)?.verdict ?? null, src);
   if (a.results.length === c.results.length && !a.settled) return;
-  const next: Challenge = { ...c, results: a.results, ...(a.settled ? { settledAt: t, settledPool: state.settings.pool } : {}) };
+  const next: Challenge = { ...c, results: a.results, ...(a.settled ? { settledAt: t, settledSource: src } : {}) };
   await db.commitChallenge(next, a.entries, t);
   set({ challenge: next });
   await reload();
@@ -247,5 +313,6 @@ async function submitProofForReview(day: number, approve: boolean) {
 
 export async function resetAll() {
   await db.wipe();
-  set({ settings: DEFAULTS, challenge: null, proofs: [], journal: [] });
+  set({ settings: DEFAULTS, challenge: null, proofs: [], journal: [], liga: null, ligaAt: null, myPool: null });
+  void refreshLiga();
 }

@@ -1,0 +1,69 @@
+{
+  "hinweis": "Steuert die Mitspielenden der Liga. Änderungen wirken nur auf Tage, die noch nicht veröffentlicht sind. Wahrscheinlichkeiten von 0 (nie) bis 1 (immer). Erklärung der Felder: README, Abschnitt „Liga“.",
+  "zeitzone": "Europe/Berlin",
+  "seed": "einsatz-liga-1",
+  "pool": {
+    "tage": 7,
+    "einsatzEuro": 25,
+    "aufbewahrenTage": 14
+  },
+  "typen": {
+    "zuverlaessig": {
+      "beschreibung": "zieht fast immer durch",
+      "quote": 0.97
+    },
+    "solide": {
+      "beschreibung": "meistens dabei",
+      "quote": 0.88
+    },
+    "wochenendmuffel": {
+      "beschreibung": "schwach am Wochenende",
+      "quote": 0.95,
+      "quoteWochenende": 0.45
+    },
+    "schnellstarter": {
+      "beschreibung": "startet stark, lässt nach",
+      "quote": 0.99,
+      "aenderungProTag": -0.09
+    },
+    "spaetzuender": {
+      "beschreibung": "kommt langsam in Fahrt",
+      "quote": 0.6,
+      "aenderungProTag": 0.07
+    },
+    "taktiker": {
+      "beschreibung": "setzt den Joker gezielt am Sonntag",
+      "quote": 0.98,
+      "jokerTag": "So",
+      "jokerWahrscheinlichkeit": 0.9
+    },
+    "schummler": {
+      "beschreibung": "versucht es mit Tricks",
+      "quote": 0.65,
+      "schummelt": 0.8,
+      "erwischt": 0.75
+    },
+    "wackelkandidat": {
+      "beschreibung": "mal so, mal so",
+      "quote": 0.72
+    }
+  },
+  "bots": [
+    { "name": "Lena", "typ": "zuverlaessig" },
+    { "name": "Jonas", "typ": "zuverlaessig" },
+    { "name": "Mira", "typ": "zuverlaessig" },
+    { "name": "Can", "typ": "solide" },
+    { "name": "Sophie", "typ": "solide" },
+    { "name": "Elias", "typ": "solide" },
+    { "name": "Hannah", "typ": "wochenendmuffel" },
+    { "name": "Noah", "typ": "wochenendmuffel" },
+    { "name": "Aylin", "typ": "schnellstarter" },
+    { "name": "Paul", "typ": "schnellstarter" },
+    { "name": "Clara", "typ": "spaetzuender" },
+    { "name": "Finn", "typ": "taktiker" },
+    { "name": "Emma", "typ": "taktiker" },
+    { "name": "Luca", "typ": "schummler" },
+    { "name": "Marie", "typ": "wackelkandidat" },
+    { "name": "Ben", "typ": "wackelkandidat" }
+  ]
+}

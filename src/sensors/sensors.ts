@@ -1,6 +1,8 @@
 // Dünne Hüllen um die Browser-APIs. Die Auswertung selbst liegt in src/domain.
 import type { Fix } from '../domain/geo';
 import type { Sample } from '../domain/steps';
+import { KeepAwake } from '@capacitor-community/keep-awake';
+import { isNative } from '../native/platform';
 
 /** iPhone/iPad (alle Browser dort nutzen WebKit); iPadOS meldet sich als Mac mit Touch. */
 export function isIos(): boolean {
@@ -42,6 +44,14 @@ export function watchFixes(onFix: (f: Fix) => void, onError: (msg: string) => vo
 
 /** Hält den Bildschirm an, solange aufgezeichnet wird; holt die Sperre nach einem App-Wechsel zurück. */
 export function keepAwake(onChange?: (active: boolean) => void): () => void {
+  if (isNative()) {
+    // Im WebView der Android-App gibt es die Wake-Lock-API nicht; das übernimmt ein Plugin.
+    void KeepAwake.keepAwake().then(
+      () => onChange?.(true),
+      () => onChange?.(false),
+    );
+    return () => void KeepAwake.allowSleep().catch(() => {});
+  }
   let lock: WakeLockSentinel | null = null;
   let stopped = false;
   const acquire = async () => {

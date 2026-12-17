@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Einsatz</string>
+    <string name="title_activity_main">Einsatz</string>
+    <string name="package_name">io.github.schwurbler1414.einsatz</string>
+    <string name="custom_url_scheme">io.github.schwurbler1414.einsatz</string>
+</resources>

@@ -5,3 +5,11 @@ test-results
 playwright-report
 *.local
 einsatz-quellcode.zip
+# Liga-Datei wird vom Workflow erzeugt
+public/liga
+previous.json
+# Signaturschlüssel gehören nie ins Repository
+*.jks
+*.keystore
+*.p12
+*signatur*

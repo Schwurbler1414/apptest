@@ -8,6 +8,7 @@ export async function setup(page: Page, act: 'Spaziergang' | 'Schritte' | 'Gym',
   await page.goto('/');
   await page.getByRole('button', { name: 'Challenge wählen' }).click();
   await page.getByRole('button', { name: new RegExp(act) }).click();
+  await page.getByTestId('mode-lokal').click();
   await page.getByRole('button', { name: stake, exact: true }).click();
   await page.getByRole('button', { name: days }).click();
   await expect(page.getByRole('button', { name: 'Challenge starten' })).toBeDisabled();

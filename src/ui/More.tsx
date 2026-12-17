@@ -2,14 +2,26 @@ import { useEffect, useState } from 'preact/hooks';
 import { devEndDay, devFinish, devFulfill, devSetClock, now, resetAll, updateSettings, useStore, currentDay, bestProof } from '../data/store';
 import { Back } from './common';
 import { isIos } from '../sensors/sensors';
+import { isNative, RELEASES_URL } from '../native/platform';
 
 const LIMITS: [string, string][] = [
-  ['Schritte nur bei offener App', 'Der Browser hat keinen Zugriff auf Health Connect (Android) bzw. Apple Health (iPhone) oder den Schrittzähler des Systems. Gezählt wird über den Beschleunigungssensor, und nur solange die App sichtbar und der Bildschirm an ist.'],
+  ['Schritte nur bei offener App', 'Der Browser hat keinen Zugriff auf Health Connect (Android) bzw. Apple Health (iPhone) oder den Schrittzähler des Systems. Gezählt wird über den Beschleunigungssensor, und nur solange die App sichtbar und der Bildschirm an ist. Die Android-App liest Schritte dagegen aus Health Connect.'],
   ['Keine Aufzeichnung im Hintergrund', 'GPS und Bewegungssensor pausieren, sobald du die App verlässt oder den Bildschirm sperrst. Während einer Aufzeichnung hält die App den Bildschirm deshalb wach.'],
   ['Gerät und App nicht prüfbar', 'Es gibt im Browser kein Play Integrity bzw. App Attest. Gerootete oder gejailbreakte Geräte, Emulatoren oder veränderter App-Code lassen sich nicht erkennen.'],
   ['Simulierte Standorte nicht erkennbar', 'Fake-GPS-Apps (Mock Location) meldet der Browser nicht. Die App prüft nur Plausibilität: Tempo, Sprünge, Genauigkeit und ob Schritte zur Strecke passen.'],
   ['Foto ohne Inhaltsprüfung', 'Das Gym-Foto kommt sicher aus der Live-Kamera und trägt den Tagescode. Ob darauf ein Studio zu sehen ist, prüft in dieser Version niemand.'],
   ['Alles liegt nur auf diesem Gerät', 'Ohne Server sind Mitspielende simuliert, Daten lassen sich lokal verändern, und es gibt kein Prüfteam für Fälle mit „wird geprüft“.'],
+];
+
+/** Grenzen der Android-App (Capacitor): Schritte kommen aus Health Connect, der Rest läuft wie im Browser. */
+const NATIVE_LIMITS: [string, string][] = [
+  ['Schritte hängen an deiner Fitness-App', 'Health Connect zählt nicht selbst. Samsung Health, Fitbit, Google Fit oder eine andere App muss die Schritte dort eintragen – manche tun das verzögert oder nur, wenn man sie öffnet.'],
+  ['Health Connect ist nicht fälschungssicher', 'Von Hand eingetragene Schritte erkennt Einsatz und zählt sie nicht. Eine App mit Schreibrecht kann aber Schritte eintragen und als automatisch aufgezeichnet ausgeben. Play Integrity gibt es in dieser Version noch nicht.'],
+  ['Aufzeichnungsart nur als ja oder nein', 'Einsatz erfährt zu jedem Eintrag die Quell-App und ob er von Hand eingetragen wurde, aber nicht, ob er aktiv (Training) oder nebenbei aufgezeichnet wurde.'],
+  ['Spaziergang und Gym nur bei offener App', 'GPS-Aufzeichnung und Gym-Check-in laufen wie im Browser: Die App muss dabei geöffnet bleiben, der Bildschirm bleibt an.'],
+  ['Foto ohne Inhaltsprüfung', 'Das Gym-Foto kommt sicher aus der Live-Kamera und trägt den Tagescode. Ob darauf ein Studio zu sehen ist, prüft in dieser Version niemand.'],
+  ['Mitspielende sind Bots', 'In der Liga trittst du gegen gesteuerte Mitspielende an, deren Ergebnisse täglich veröffentlicht werden. Deine eigenen Daten verlassen das Gerät nicht; es gibt keinen Server und kein Prüfteam.'],
+  ['Updates von Hand', 'Die App kommt nicht aus dem Play Store. Eine neue Version installierst du, indem du die neue APK herunterlädst und öffnest – deine Daten bleiben dabei erhalten.'],
 ];
 
 const IOS_LIMITS: [string, string][] = [
@@ -37,6 +49,7 @@ export function More({ onBack }: { onBack?: () => void }) {
     return () => window.removeEventListener('beforeinstallprompt', h);
   }, []);
   const ios = isIos();
+  const native = isNative();
   const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
 
   return (
@@ -44,9 +57,19 @@ export function More({ onBack }: { onBack?: () => void }) {
       {onBack && <Back onClick={onBack} />}
       <h2>Mehr</h2>
       <p class="sub">Testversion ohne echtes Geld und ohne Server.</p>
+      {!native && !ios && (
+        <p class="note">
+          Für echte Schritte aus Health Connect gibt es Einsatz auch als Android-App:{' '}
+          <a href={RELEASES_URL}>zur APK auf GitHub</a>
+        </p>
+      )}
 
-      <h3>App installieren</h3>
-      {standalone ? (
+      {native ? (
+        <p class="sub">Android-App {__APP_VERSION__}. Schritte kommen aus Health Connect.</p>
+      ) : (
+        <h3>App installieren</h3>
+      )}
+      {native ? null : standalone ? (
         <p class="sub">Die App ist installiert und funktioniert auch ohne Internet.</p>
       ) : canInstall ? (
         <button class="btn pri wide" onClick={() => deferred?.prompt().then(() => setCanInstall(false))}>
@@ -61,9 +84,9 @@ export function More({ onBack }: { onBack?: () => void }) {
       )}
 
       <h3>Grenzen dieser Version</h3>
-      <p class="sub">Als Web-App im Browser kann Einsatz manches nicht, was eine native App könnte:</p>
+      <p class="sub">{native ? 'Was diese Testversion (noch) nicht kann:' : 'Als Web-App im Browser kann Einsatz manches nicht, was eine native App könnte:'}</p>
       <ul class="plain" data-testid="limits">
-        {[...LIMITS, ...(ios ? IOS_LIMITS : [])].map(([t, d]) => (
+        {(native ? NATIVE_LIMITS : [...LIMITS, ...(ios ? IOS_LIMITS : [])]).map(([t, d]) => (
           <li key={t}>
             <b>{t}</b>
             <span>{d}</span>
@@ -114,6 +137,10 @@ function Dev() {
         <input type="checkbox" checked={s.settings.shortGoals} onChange={(e) => updateSettings({ shortGoals: e.currentTarget.checked })} />
         <span>Kurze Ziele zum Testen: 20 Sek. Spaziergang, 30 Schritte, 15 Sek. Gym</span>
       </label>
+      <label class="chk">
+        <input type="checkbox" checked={s.settings.healthDemo} onChange={(e) => updateSettings({ healthDemo: e.currentTarget.checked })} />
+        <span>Health Connect mit Beispieldaten vorführen (nur im Browser; Nachweise gelten als Entwickler-Nachweis)</span>
+      </label>
       <button class="btn wide" disabled={!active || todayOk || day > (c?.days ?? 0)} onClick={() => devFulfill()}>
         Heute ohne Sensoren als erfüllt markieren
       </button>
@@ -136,7 +163,7 @@ function Dev() {
           Echte Uhrzeit
         </button>
       </div>
-      <p class="note">Bereits abgeschlossene Tage bleiben abgeschlossen, auch wenn du die Uhr zurückstellst.</p>
+      <p class="note">Bereits abgeschlossene Tage bleiben abgeschlossen, auch wenn du die Uhr zurückstellst. In der Liga lassen sich deine Tage vorspulen, abgerechnet wird aber erst mit den echten Bot-Ergebnissen.</p>
       <button
         class="btn hot wide"
         onClick={() => {
@@ -145,7 +172,7 @@ function Dev() {
       >
         Alle Daten zurücksetzen
       </button>
-      <button class="btn link wide" onClick={() => updateSettings({ devMode: false, shortGoals: false })}>
+      <button class="btn link wide" onClick={() => updateSettings({ devMode: false, shortGoals: false, healthDemo: false })}>
         Entwicklermodus ausblenden
       </button>
     </div>
